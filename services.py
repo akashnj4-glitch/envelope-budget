@@ -1,8 +1,6 @@
-from sqlmodel import Session, select
+from sqlmodel import Session, select, desc
 from models import Envelope, Transaction, EnvelopeType
 import json
-from sqlmodel import select
-
 
 def get_envelope_summary(session: Session, envelope_id: int) -> dict:
     envelope = session.get(Envelope, envelope_id)
@@ -52,13 +50,39 @@ def get_all_summaries(session: Session) -> list[dict]:
     return summaries
 
 def log_transaction(session: Session, envelope_id: int, amount: float, note: str = ""):
+    # 1. Get the envelope and check its current balance
+    envelope = session.get(Envelope, envelope_id)
+    if envelope:
+        summary = get_envelope_summary(session, envelope_id)
+        current_balance = summary["live_balance"]
+
+        # 2. If the transaction exceeds the balance, transfer from Buffer
+        if amount > current_balance:
+            shortfall = amount - current_balance
+            
+            statement = select(Envelope).where(Envelope.name == "Buffer")
+            buffer_env = session.exec(statement).first()
+            
+            if buffer_env:
+                # Get the Buffer's actual live balance to check for sufficient funds
+                buffer_summary = get_envelope_summary(session, buffer_env.id)
+                
+                # SAFEGUARD: Abort transaction if Buffer cannot cover it
+                if shortfall > buffer_summary["live_balance"]:
+                    return False 
+                
+                # Deduct shortfall from Buffer and add to current envelope
+                buffer_env.allocated -= shortfall
+                envelope.allocated += shortfall
+                session.add(buffer_env)
+                session.add(envelope)
+
+    # 3. Log the transaction normally
     new_transaction = Transaction(envelope_id=envelope_id, amount=amount, note=note)
     session.add(new_transaction)
     session.commit()
     session.refresh(new_transaction)
     return new_transaction
-
-from sqlmodel import desc
 
 def get_all_transactions(session: Session) -> list[Transaction]:
     # Fetch all transactions ordered by newest first
@@ -173,3 +197,46 @@ def delete_envelope(session: Session, envelope_id: int):
         # Delete the envelope itself
         session.delete(envelope)
         session.commit()
+
+def transfer_funds(session: Session, from_envelope_id: int, to_envelope_id: int, amount: float):
+    if amount <= 0 or from_envelope_id == to_envelope_id:
+        return False
+
+    from_env = session.get(Envelope, from_envelope_id)
+    to_env = session.get(Envelope, to_envelope_id)
+
+    if not from_env or not to_env:
+        return False
+
+    # Backend safeguard: ensure the source has enough funds
+    summary = get_envelope_summary(session, from_envelope_id)
+    if summary["live_balance"] < amount:
+        return False
+
+    # 1. Shift the allocated pools directly
+    from_env.allocated -= amount
+    to_env.allocated += amount
+    
+    session.add(from_env)
+    session.add(to_env)
+
+    # 2. Auto-generate the transaction note
+    auto_note = f"Transfer ({from_env.name} to {to_env.name})"
+
+    # 3. Log the transfer using your existing allocation schema
+    transfer_data = {
+        str(from_envelope_id): -amount,
+        str(to_envelope_id): amount
+    }
+    
+    transfer_txn = Transaction(
+        amount=amount,
+        envelope_id=None,
+        note=auto_note, # Saves the auto-generated string here
+        is_allocation=True,
+        allocation_data=json.dumps(transfer_data)
+    )
+    
+    session.add(transfer_txn)
+    session.commit()
+    return True

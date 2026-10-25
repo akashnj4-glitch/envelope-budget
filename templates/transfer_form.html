@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Transfer Funds</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <style>
+        select option { background-color: #2a2a2a; color: #fff; }
+        html, body { background-color: #222; min-height: 100vh; margin: 0; }
+        body { color: #fff; padding: 0; padding-bottom: 80px; } 
+        
+        /* Top Header */
+        .header { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: #1a1a1a; border-bottom: 1px solid #333; }
+        .header a { color: #aaa; text-decoration: none; font-weight: bold; font-size: 1.1rem; }
+        .page-title { flex: 1; text-align: center; color: #fff; margin: 0; font-size: 1.2rem; font-weight: bold; }
+        .spacer { width: 70px; } 
+        
+        /* Form Sections */
+        .section-title { background-color: #1a1a1a; padding: 0.75rem 1rem; font-size: 0.85rem; color: #888; text-transform: uppercase; letter-spacing: 1px; }
+        .form-row { display: flex; border-bottom: 1px solid #333; background: #2a2a2a; align-items: center; }
+        .form-row label { width: 30%; padding: 1rem; color: #64b5f6; font-weight: bold; margin: 0; font-size: 0.9rem; }
+        .form-row input, .form-row select { flex: 1; border: none; background: transparent; padding: 1rem; margin: 0; box-shadow: none; color: #fff; }
+        .form-row input:focus, .form-row select:focus { outline: none; background: transparent; }
+        
+        /* Fixed Bottom Button */
+        .bottom-bar { position: fixed; bottom: 0; left: 0; width: 100%; background-color: #1a1a1a; padding: 1rem; border-top: 1px solid #333; }
+        .bottom-bar button { width: 100%; margin: 0; font-weight: bold; font-size: 1.1rem; border-radius: 6px; }
+    </style>
+</head>
+<body>
+    <form action="/transfer/new" method="POST" id="transferForm">
+        
+        <div class="header">
+            <a href="/">✕ Cancel</a>
+            <div class="page-title">Transfer Funds</div>
+            <div class="spacer"></div>
+        </div>
+
+        <div class="section-title">Transfer Details</div>
+        
+        <div class="form-row">
+            <label>From</label>
+            <div style="flex: 1; display: flex; align-items: center; padding: 0.5rem 1rem;">
+                <select name="from_envelope_id" id="fromSelect" required style="flex: 1; padding: 0.5rem 0; background: transparent; border: none; color: #fff; outline: none; box-shadow: none;">
+                    <option value="" data-balance="0" disabled selected>Not Selected</option>
+                    {% for env in envelopes %}
+                        <option value="{{ env.id }}" data-balance="{{ env.live_balance }}">{{ env.name }}</option>
+                    {% endfor %}
+                </select>
+                
+                <div id="balanceDisplay" style="font-size: 0.85rem; color: #aaa; display: none; white-space: nowrap; margin-left: 1rem;">
+                    (Available: <strong id="balanceAmount">₹0.00</strong>)
+                </div>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <label>To</label>
+            <div style="flex: 1; display: flex; align-items: center; padding: 0.5rem 1rem;">
+                <select name="to_envelope_id" id="toSelect" required style="flex: 1; padding: 0.5rem 0; background: transparent; border: none; color: #fff; outline: none; box-shadow: none;">
+                    <option value="" disabled selected>Not Selected</option>
+                    {% for env in envelopes %}
+                        <option value="{{ env.id }}">{{ env.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        
+        <div class="form-row">
+            <label>Amount</label>
+            <input type="number" id="amountInput" name="amount" placeholder="Amount" step="0.01" required>
+        </div>
+
+        <div class="bottom-bar">
+            <button type="submit">Transfer</button>
+        </div>
+
+    </form>
+
+    <!-- Insufficient Funds Modal -->
+    <dialog id="errorModal" style="background: transparent; border: none; padding: 0; margin: auto;">
+        <div style="background-color: #333; border: 1px solid #555; border-radius: 8px; padding: 2rem; width: 100%; max-width: 550px; box-shadow: 0 10px 40px rgba(0,0,0,0.8); margin: auto;">
+            
+            <div style="font-size: 1.1rem; color: #fff; margin-bottom: 1.5rem; text-align: center; border-bottom: 1px dashed #555; padding-bottom: 1rem; font-weight: bold;">
+                Notice
+            </div>
+
+            <div style="text-align: center; margin-bottom: 2.5rem;">
+                <div style="font-size: 3rem; margin-bottom: 1rem; color: #e57373;">⚠️</div>
+                <p style="font-size: 1.05rem; color: #ccc; margin: 0 auto; line-height: 1.5;">
+                    Insufficient balance!<br>
+                    The source envelope does not have enough funds to transfer.
+                </p>
+            </div>
+
+            <div style="display: flex; justify-content: center;">
+                <button type="button" onclick="document.getElementById('errorModal').close()" style="width: 50%; background-color: #444; border: none; color: #fff; padding: 0.6rem; border-radius: 6px; font-size: 1rem; font-weight: bold; cursor: pointer; margin: 0;">
+                    Okay
+                </button>
+            </div>
+        </div>
+    </dialog>
+    
+    <script>
+        const form = document.getElementById('transferForm');
+        const fromSelect = document.getElementById('fromSelect');
+        const toSelect = document.getElementById('toSelect');
+        const display = document.getElementById('balanceDisplay');
+        const amountNode = document.getElementById('balanceAmount');
+        const amountInput = document.getElementById('amountInput');
+
+        // Dynamically show the balance of the 'From' envelope
+        function updateUI() {
+            const selectedOption = fromSelect.options[fromSelect.selectedIndex];
+            
+            if (!selectedOption || !selectedOption.value) {
+                display.style.display = 'none';
+                return;
+            }
+            
+            const balance = parseFloat(selectedOption.getAttribute('data-balance'));
+            amountNode.innerText = '₹' + balance.toFixed(2);
+            
+            if (balance >= 0) {
+                amountNode.style.color = '#81c784'; 
+            } else {
+                amountNode.style.color = '#e57373'; 
+            }
+            display.style.display = 'block';
+        }
+        
+        // Form Validation Safeguards
+        form.addEventListener('submit', function(event) {
+            // Prevent transferring to the same envelope
+            if (fromSelect.value === toSelect.value) {
+                event.preventDefault();
+                alert("You cannot transfer money to the same envelope.");
+                return;
+            }
+
+            const selectedOption = fromSelect.options[fromSelect.selectedIndex];
+            if (!selectedOption || !selectedOption.value) return;
+
+            const balance = parseFloat(selectedOption.getAttribute('data-balance'));
+            const enteredAmount = parseFloat(amountInput.value) || 0;
+
+            // Block submission and trigger modal if trying to transfer more than available
+            if (enteredAmount > balance) {
+                event.preventDefault(); 
+                document.getElementById('errorModal').showModal(); 
+            }
+        });
+        
+        fromSelect.addEventListener('change', updateUI);
+        document.addEventListener('DOMContentLoaded', updateUI);
+    </script>
+</body>
+</html>

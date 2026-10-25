@@ -8,13 +8,13 @@
     <style>
         select option { background-color: #2a2a2a; color: #fff; }
         html, body { background-color: #222; min-height: 100vh; margin: 0; }
-        body { color: #fff; padding: 0; padding-bottom: 80px; } /* Space for the bottom button */
+        body { color: #fff; padding: 0; padding-bottom: 80px; } 
         
         /* Top Header */
         .header { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: #1a1a1a; border-bottom: 1px solid #333; }
         .header a { color: #aaa; text-decoration: none; font-weight: bold; font-size: 1.1rem; }
         .page-title { flex: 1; text-align: center; color: #fff; margin: 0; font-size: 1.2rem; font-weight: bold; }
-        .spacer { width: 70px; } /* Keeps the title perfectly centered */
+        .spacer { width: 70px; } 
         
         /* Form Sections */
         .section-title { background-color: #1a1a1a; padding: 0.75rem 1rem; font-size: 0.85rem; color: #888; text-transform: uppercase; letter-spacing: 1px; }
@@ -46,19 +46,14 @@
         
         <div class="form-row">
             <label>Envelope</label>
-            <!-- Changed to flex-direction row (by removing flex-direction: column) and added align-items: center -->
             <div style="flex: 1; display: flex; align-items: center; padding: 0.5rem 1rem;">
-                
-                <!-- Added flex: 1 to the select so it pushes the balance text to the right -->
-                <select name="envelope_id" id="envelopeSelect" onchange="updateBalance()" required style="flex: 1; padding: 0.5rem 0; background: transparent; border: none; color: #fff; outline: none; box-shadow: none;">
+                <select name="envelope_id" id="envelopeSelect" required style="flex: 1; padding: 0.5rem 0; background: transparent; border: none; color: #fff; outline: none; box-shadow: none;">
                     <option value="" data-balance="0" disabled selected>Not Selected</option>
-                    
                     {% for env in envelopes %}
                         <option value="{{ env.id }}" data-balance="{{ env.live_balance }}">{{ env.name }}</option>
                     {% endfor %}
                 </select>
                 
-                <!-- Formatted to match your requested text with parentheses -->
                 <div id="balanceDisplay" style="font-size: 0.85rem; color: #aaa; display: none; white-space: nowrap; margin-left: 1rem;">
                     (Remaining Balance= <strong id="balanceAmount">₹0.00</strong>)
                 </div>
@@ -67,53 +62,127 @@
         
         <div class="form-row">
             <label>Amount</label>
-            <input type="number" name="amount" placeholder="Amount" step="0.01" required>
+            <!-- Added id="amountInput" here -->
+            <input type="number" id="amountInput" name="amount" placeholder="Amount" step="0.01" required>
+        </div>
+
+        <!-- New Warning Row -->
+        <div id="buffer-warning" style="display: none; background-color: #2a2a2a; padding: 0.5rem 1rem 1rem 30%; color: #ff9800; font-size: 0.85rem; border-bottom: 1px solid #333;">
+            ⚠️ Amount exceeds balance. The remaining <strong id="excess-amount"></strong> will be taken from Buffer.
         </div>
 
         <div class="section-title" style="margin-top: 1rem;">Additional Details</div>
         
         <div class="form-row">
             <label>Note</label>
-            <input type="text" name="note" placeholder="No Note Entered">
+            <input type="text" name="note" placeholder="e.g. Groceries at Lulu" required>
         </div>
 
-        <!-- Button moved to the bottom -->
         <div class="bottom-bar">
             <button type="submit">Done</button>
         </div>
 
     </form>
-    <script>
-        function updateBalance() {
-            const select = document.getElementById('envelopeSelect');
-            const display = document.getElementById('balanceDisplay');
-            const amountNode = document.getElementById('balanceAmount');
+
+    <!-- Insufficient Funds Modal -->
+    <dialog id="errorModal" style="background: transparent; border: none; padding: 0; margin: auto;">
+        <div style="background-color: #333; border: 1px solid #555; border-radius: 8px; padding: 2rem; width: 100%; max-width: 550px; box-shadow: 0 10px 40px rgba(0,0,0,0.8); margin: auto;">
             
+            <div style="font-size: 1.1rem; color: #fff; margin-bottom: 1.5rem; text-align: center; border-bottom: 1px dashed #555; padding-bottom: 1rem; font-weight: bold;">
+                Notice
+            </div>
+
+            <div style="text-align: center; margin-bottom: 2.5rem;">
+                <div style="font-size: 3rem; margin-bottom: 1rem; color: #e57373;">⚠️</div>
+                <p style="font-size: 1.05rem; color: #ccc; margin: 0 auto; line-height: 1.5;">
+                    Insufficient balance!<br>
+                    The Buffer does not have enough funds to cover this expense.
+                </p>
+            </div>
+
+            <div style="display: flex; justify-content: center;">
+                <button type="button" onclick="document.getElementById('errorModal').close()" style="width: 50%; background-color: #444; border: none; color: #fff; padding: 0.6rem; border-radius: 6px; font-size: 1rem; font-weight: bold; cursor: pointer; margin: 0;">
+                    Okay
+                </button>
+            </div>
+        </div>
+    </dialog>
+    
+    <script>
+        const form = document.querySelector('form');
+        const select = document.getElementById('envelopeSelect');
+        const display = document.getElementById('balanceDisplay');
+        const amountNode = document.getElementById('balanceAmount');
+        const amountInput = document.getElementById('amountInput');
+        const warningMsg = document.getElementById('buffer-warning');
+        const excessSpan = document.getElementById('excess-amount');
+
+        // Extract the Buffer's live balance directly from the server data
+        let bufferBalance = 0;
+        {% for env in envelopes %}
+            {% if env.name == 'Buffer' %}
+                bufferBalance = {{ env.live_balance }};
+            {% endif %}
+        {% endfor %}
+
+        function updateUI() {
             const selectedOption = select.options[select.selectedIndex];
             
-            // If the placeholder is selected, keep the text hidden
             if (!selectedOption || !selectedOption.value) {
                 display.style.display = 'none';
+                warningMsg.style.display = 'none';
                 return;
             }
             
-            // Retrieve the balance we injected into the selected option tag
             const balance = parseFloat(selectedOption.getAttribute('data-balance'));
             amountNode.innerText = '₹' + balance.toFixed(2);
             
-            // Apply green for positive/zero, red for negative
             if (balance >= 0) {
-                amountNode.style.color = '#81c784'; // Green
+                amountNode.style.color = '#81c784'; 
             } else {
-                amountNode.style.color = '#e57373'; // Red
+                amountNode.style.color = '#e57373'; 
             }
-            
-            // Make the text visible
             display.style.display = 'block';
+
+            const enteredAmount = parseFloat(amountInput.value) || 0;
+            if (enteredAmount > balance) {
+                const excess = enteredAmount - balance;
+                excessSpan.textContent = '₹' + excess.toFixed(2);
+                warningMsg.style.display = 'block';
+                
+                // Turn text red if Buffer can't cover it
+                if (excess > bufferBalance) {
+                    excessSpan.style.color = '#ff5252';
+                } else {
+                    excessSpan.style.color = '#ff9800';
+                }
+            } else {
+                warningMsg.style.display = 'none';
+            }
         }
         
-        // Run once on load just in case the browser pre-selects an option
-        document.addEventListener('DOMContentLoaded', updateBalance);
+        // Block the form submission and show the pop-up if balance is insufficient
+        // Block the form submission and show the custom modal if balance is insufficient
+        form.addEventListener('submit', function(event) {
+            const selectedOption = select.options[select.selectedIndex];
+            if (!selectedOption || !selectedOption.value) return;
+
+            const balance = parseFloat(selectedOption.getAttribute('data-balance'));
+            const enteredAmount = parseFloat(amountInput.value) || 0;
+
+            if (enteredAmount > balance) {
+                const shortfall = enteredAmount - balance;
+                if (shortfall > bufferBalance) {
+                    event.preventDefault(); // Stop the form from submitting
+                    document.getElementById('errorModal').showModal(); // Open the custom pop-up
+                }
+            }
+        });
+        
+        
+        select.addEventListener('change', updateUI);
+        amountInput.addEventListener('input', updateUI);
+        document.addEventListener('DOMContentLoaded', updateUI);
     </script>
 </body>
 </html>

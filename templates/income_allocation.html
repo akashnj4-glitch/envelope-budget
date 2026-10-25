@@ -68,9 +68,34 @@
         <div class="section-title">Your Envelopes</div>
         
         {% for env in envelopes %}
-        <div class="form-row">
-            <label>{{ env.name }} <br><span style="font-size: 0.7rem; color: #888; font-weight: normal;">Target: ₹{{ env.target }}</span></label>
-            <input type="number" name="alloc_{{ env.id }}" class="allocation-input" placeholder="₹0" step="0.01" oninput="calculateRemaining()">
+        <div class="form-row" style="flex-wrap: wrap;">
+            <label style="width: 35%;">{{ env.name }}</label>
+            
+            <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 0.5rem 1rem 0.5rem 0;">
+                <input type="number" name="alloc_{{ env.id }}" placeholder="0.00" step="0.01" style="width: 100%; padding: 0.5rem; background: #333; border-radius: 4px;">
+                
+                <!-- Single Line Info Section -->
+                <div style="font-size: 0.75rem; color: #aaa; margin-top: 6px; display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap;">
+                    
+                    <!-- 1. Overall Target (Left) -->
+                    {% if env.target and env.target > 0 %}
+                    <div>Target: <strong style="color: #ce93d8;">₹{{ "%.2f"|format(env.target) }}</strong></div>
+                    {% endif %}
+
+                    <!-- 2. Monthly Target (Middle) -->
+                    {% if env.monthly_target and env.monthly_target > 0 %}
+                    <div>Monthly: <strong style="color: #90caf9;">₹{{ "%.2f"|format(env.monthly_target) }}</strong></div>
+                    {% endif %}
+
+                    <!-- 3. Current Balance (Right) -->
+                    <div>Balance: 
+                        <strong style="color: {% if env.live_balance >= 0 %}#81c784{% else %}#e57373{% endif %};">
+                            ₹{{ "%.2f"|format(env.live_balance) }}
+                        </strong>
+                    </div>
+                    
+                </div>
+            </div>
         </div>
         {% endfor %}
 

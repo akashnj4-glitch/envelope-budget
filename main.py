@@ -63,9 +63,32 @@ def mobile_dashboard(request: Request, session: Session = Depends(get_session)):
 def log_transaction_web(
     envelope_id: int = Form(...), 
     amount: float = Form(...), 
+    note: str = Form(...), # 1. We require the note from the HTML form here
     session: Session = Depends(get_session)
 ):
-    services.log_transaction(session, envelope_id, amount, note="Mobile Entry")
+    # 2. We pass the 'note' variable to services.py instead of the hardcoded text
+    services.log_transaction(session, envelope_id, amount, note=note)
+    
+    # 3. YES, keep this line! It sends you back to the home screen
+    return RedirectResponse(url="/", status_code=303)
+
+@app.get("/transfer/new", response_class=HTMLResponse)
+def new_transfer_form(request: Request, session: Session = Depends(get_session)):
+    envelopes_data = services.get_all_summaries(session)
+    return templates.TemplateResponse(
+        request=request, name="transfer_form.html", context={"envelopes": envelopes_data}
+    )
+
+@app.post("/transfer/new")
+def process_transfer(
+    from_envelope_id: int = Form(...),
+    to_envelope_id: int = Form(...),
+    amount: float = Form(...),
+    session: Session = Depends(get_session)
+):
+    # The note is now handled automatically inside services.py
+    services.transfer_funds(session, from_envelope_id, to_envelope_id, amount)
+    
     return RedirectResponse(url="/", status_code=303)
 
 
